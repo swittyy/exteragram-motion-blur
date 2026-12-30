@@ -193,6 +193,9 @@ class BasePlugin:
     def get_setting(self, key, default=None):
         return self._settings.get(key, default)
 
+    def set_setting(self, key, value):
+        self._settings[key] = value
+
     def hook_method(self, method, before=None, after=None):
         self._hooks.append((method, before, after))
         return object()
@@ -390,6 +393,30 @@ def test_quality_and_focus(plugin, view):
     print("ok: quality rebuilds the shader, focus uniform updates")
 
 
+def test_sensitivity_duration_and_reset(plugin, view):
+    plugin._settings[plugin_module.KEY_SENSITIVITY] = 3
+    plugin._settings[plugin_module.KEY_DURATION] = 3
+    plugin._on_settings_changed(3)
+    cfg = plugin._cfg
+    expected_speed = plugin_module.INTENSITY_TUNING[1][1] * plugin_module.SENSITIVITY_MULTIPLIERS[3]
+    assert abs(cfg["max_speed_dp"] - expected_speed) < 1e-6, cfg
+    assert cfg["release_tau"] == plugin_module.RELEASE_TAU_VALUES[3], cfg
+
+    plugin._settings[plugin_module.KEY_SCROLL_ENABLED] = False
+    plugin._on_settings_changed(False)
+    advance(0.05)
+    scroll(view, plugin, 0, -70, frames=5)
+    assert view.effect is None
+
+    plugin._reset_settings()
+    assert plugin._settings[plugin_module.KEY_ENABLED] is True
+    assert plugin._settings[plugin_module.KEY_SCROLL_ENABLED] is True
+    assert plugin._settings[plugin_module.KEY_SENSITIVITY] == 1
+    assert plugin._settings[plugin_module.KEY_DURATION] == 1
+    assert plugin._cfg["release_tau"] == plugin_module.RELEASE_TAU_VALUES[1]
+    print("ok: sensitivity, fade duration, category toggle and reset")
+
+
 def test_disable_and_unload(plugin, view):
     scroll(view, plugin, 0, -70, frames=5)
     assert view.effect is not None
@@ -466,6 +493,7 @@ def main():
     test_vertical_and_fade(plugin, view)
     test_horizontal_and_diagonal(plugin, view)
     test_quality_and_focus(plugin, view)
+    test_sensitivity_duration_and_reset(plugin, view)
     test_disable_and_unload(plugin, view)
 
     plugin2 = plugin_module.MotionBlurPlugin()
