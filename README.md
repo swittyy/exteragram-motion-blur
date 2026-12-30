@@ -1,101 +1,86 @@
-# Motion Blur для exteraGram
+# Motion Blur for exteraGram
 
-Плагин добавляет красивый **направленный motion blur при прокрутке** списков в exteraGram: чаты, список чатов, настройки и другие `RecyclerListView`.
+A lightweight, velocity-driven motion-smear plugin for supported exteraGram list scrolling.
 
-Во время скролла содержимое списка смазывается вдоль вектора движения, центр экрана остаётся чётче краёв, а после остановки размытие плавно «догорает» и полностью снимается. В покое эффект не нагружает устройство.
+## What it does
 
-## Файлы
+- Automatically applies a directional motion smear while supported `RecyclerListView` instances scroll.
+- Uses an AGSL `RuntimeShader` on Android 13+ for directional sampling and a sharper centre.
+- Uses Android `RenderEffect` as a compatibility fallback on Android 12 / 12L.
+- Smooths changes in movement direction and fades the effect after scrolling stops.
+- Avoids overriding a render effect already installed by exteraGram.
+- Stops its animation ticker while idle and uses weak view references.
 
-```
-exteragram-motion-blur/
-├── motion_blur.plugin      готовый плагин для установки (id: motion_blur)
-├── src/motion_blur.py      исходник
-├── build.sh                пересборка .plugin из src/ + проверки
-├── tools/check_plugin.py   статический чекер плагинов exteraGram (MIT, expl01t-search)
-├── tests/test_offline.py   офлайн-тест логики с заглушками Android/Java
-└── README.md
-```
+**Scope note:** the current public integration point is `RecyclerView.onScrolled(int, int)`. Screen/page transitions, navigation animations, swipe-to-dismiss/page gestures, and arbitrary view-property animations are not hooked. The settings page identifies this limitation rather than pretending those categories are supported. Scrolling is the only currently supported animation category.
 
-`motion_blur.plugin` — обычный текстовый Python-файл, поэтому его можно открыть и проверить целиком.
+## Settings
 
-## Установка
+- **Motion Blur:** master switch.
+- **List scrolling:** independently enables/disables the supported category.
+- **Blur intensity:** maximum smear length.
+- **Motion sensitivity:** controls how quickly the selected intensity is reached.
+- **Fade duration:** controls how quickly the smear disappears after movement stops.
+- **Centre clarity:** keeps the centre of the list sharper than its edges.
+- **Quality:** 9, 13, or 17 shader samples.
+- **Reset settings:** restores recommended defaults.
 
-1. Включите движок плагинов: **Настройки → exteraGram → Плагины** (если ещё не включён) и разрешите установку из неизвестных источников.
-2. Отправьте `motion_blur.plugin` в «Избранное» (Saved Messages) и нажмите на файл в чате — exteraGram предложит установить плагин. Либо откройте файл через файловый менеджер.
-3. Включите **Motion Blur** в списке плагинов.
-4. Настройки плагина: **Настройки → exteraGram → Плагины → Motion Blur**.
+Settings use the plugin SDK's persistent `get_setting` / `set_setting` store and update active effects immediately where possible.
 
-## Настройки
+## Compatibility builds
 
-| Настройка | Значения | По умолчанию |
-|---|---|---|
-| Размытие при прокрутке | вкл / выкл | вкл |
-| Сила | Деликатная · Сбалансированная · Выразительная · Экстремальная | Сбалансированная |
-| Чёткость в центре | Выключена · Мягкая · Сбалансированная · Сильная | Сбалансированная |
-| Качество сглаживания | Плавность (9 отсчётов) · Баланс (13) · Качество (17) | Баланс |
+The build script creates separate plugin source packages with exact app-version metadata:
 
-* **Сила** задаёт максимальную длину шлейфа (11 / 18 / 27 / 38 dp) и скорость, при которой она достигается.
-* **Чёткость в центре** уменьшает размытие в центре списка (до 16 % от краёв при «Сильной»), поэтому текст в центре читается во время скролла.
-* **Качество** — число выборок AGSL-шейдера на пиксель. Если на устройстве не хватает GPU, начните с «Плавности».
+| Output | exteraGram | Minimum SDK |
+|---|---:|---:|
+| `builds/exteragram-13.1.1/motion_blur.plugin` | 13.1.1 | 1.4.6.3 |
+| `builds/exteragram-13.2.2/motion_blur.plugin` | 13.2.2 | 1.4.6.5 |
 
-Изменения применяются сразу, перезапуск приложения не нужен.
+The implementation feature-detects `hook_utils.get_method` and retains a legacy reflection fallback for the older SDK. The generated files are intentionally separate: their `__app_version__` and `__sdk_version__` metadata differ.
 
-## Как это работает
+A `.plugin` is an installable Python source file, not a native compiled binary. Android's embedded Python runtime loads it directly; there is no ABI-specific native compilation step for this plugin.
 
-Плагин вешает Xposed-хук `before` на `androidx.recyclerview.widget.RecyclerView.onScrolled(int, int)` и реагирует только на объекты `RecyclerListView` (список чатов, сообщения, настройки и т. п.). На новом SDK метод ищется через `hook_utils.get_method`, а на старом (SDK < 1.4.6.5, exteraGram 13.1.1) — через `find_class(...).getClass().getDeclaredMethod(...)`, потому что `get_method` появился только в 1.4.6.5. На каждое событие скролла:
+## Requirements
 
-1. Скорость в `dp/s` переводится в длину шлейфа по выбранной кривой; направление берётся из `(dx, dy)`.
-2. Целевой вектор сглаживается экспонентой (быстрый «разгон» ~35 мс), поэтому при смене направления или старте скролла нет рывка.
-3. Вектор передаётся в `View.setRenderEffect(...)`.
+- exteraGram 13.1.1 or 13.2.2 (use the matching generated file).
+- Android 13+ for the directional AGSL renderer.
+- Android 12 / 12L for the Gaussian directional fallback.
+- Android 11 and older do not expose `RenderEffect`; the plugin disables the effect gracefully.
 
-**Android 13+ (API 33+)** — основной путь: `RuntimeShader` + `RenderEffect.createRuntimeShaderEffect(shader, "content")`. AGSL-шейдер усредняет 9/13/17 выборок `content.eval(...)` вдоль вектора движения с треугольным весом; выборки ограничиваются границами вью, чтобы у краёв не было прозрачной каймы. Фокус в центре задаётся через `smoothstep` по нормализованным координатам: в центре масштаб шлейфа равен `uCenter`, у краёв — `1.0`.
+## Build and test
 
-**Android 12 / 12L (API 31–32)** — резервный путь: `RenderEffect.createBlurEffect(rx, ry, CLAMP)` с радиусом вдоль осей, пропорциональным вектору (гауссово размытие только по направлению скролла).
-
-**Android 11 и ниже** — `RenderEffect` отсутствует; плагин не вешает хук, в настройках показывает предупреждение и не меняет поведение списков.
-
-После последнего события скролла плагин выдерживает паузу 55 мс, затем плавно (τ ≈ 95 мс, около 0,4–0,6 с до нуля) уменьшает вектор и при длине < 0,12 px снимает эффект (`setRenderEffect(null)`). Для затухания используется один UI-тикер с шагом 16 мс; при неактивности он останавливается. Ссылки на списки хранятся в `WeakHashMap`, так что уничтоженные экраны не удерживаются в памяти.
-
-Если AGSL-шейдер не собрался на конкретном GPU, плагин один раз пишет ошибку в лог и автоматически переключает все списки на резервный `RenderEffect` blur. Если у списка уже есть собственный `RenderEffect` от exteraGram, плагин этот список не трогает.
-
-## Совместимость
-
-* Поддерживаются **exteraGram 13.1.1 и новее** (проверено по API на 13.1.1 и 13.2.2): `__app_version__ = ">=13.1.1"`, `__sdk_version__ = ">=1.4.6.2"`.
-* Используются API, которые есть уже в Python SDK 1.4.6.2 (ветка для exteraGram 13.1.1; в 13.2.2 — SDK 1.4.6.5): классы настроек `Switch`, `Selector`, `Header`, `Divider`, `Text` и хуки. Для отсутствующего в 1.4.6.2–1.4.6.3 `hook_utils.get_method` предусмотрен резервный поиск метода через `java.lang.Class`.
-* Минимальная версия Android для эффекта — **12 (API 31)**, для основного AGSL-режима — **13 (API 33)**.
-* Используются только штатные API Android (`RenderEffect`, `RuntimeShader`) и публичный `RecyclerView.onScrolled`; сеть, файлы, PIP-зависимости и DEX не нужны.
-
-## Сборка и проверка
+Requires Python 3.11.
 
 ```sh
 ./build.sh
 ```
 
-Скрипт копирует `src/motion_blur.py` в `motion_blur.plugin`, проверяет синтаксис Python 3.11, запускает `tools/check_plugin.py` (0 ошибок, 0 предупреждений) и `tests/test_offline.py`.
+This generates both compatibility packages, parses them as Python 3.11, runs the repository's static plugin checker against each, and runs offline logic tests with Android/Java stubs.
 
-Офлайн-тест проверяет сглаживание, затухание, горизонтальный/диагональный скролл, смену качества и фокуса, отключение, паузу приложения, fallback при ошибке шейдера, ветку Android 12, очистку и поиск `onScrolled` на старом SDK без `hook_utils.get_method` (как в exteraGram 13.1.1). **На реальном устройстве плагин не запускался** — в окружении сборки нет ADB и телефона, поэтому финальную проверку рендера и FPS нужно сделать на устройстве (особенно на 13.1.1).
+Offline tests cover velocity smoothing, horizontal/vertical/diagonal movement, fade-out, setting changes, reset, quality switching, shader fallback, Android 12 fallback, lifecycle cleanup, and the legacy SDK lookup path.
 
-## Что проверить на телефоне
+**Offline tests are not device tests.** The current repository environment does not provide a real exteraGram installation, Android device, or GPU. Before describing a release as device-verified, install each package on its matching exteraGram version and check rendering, FPS, scrolling, settings persistence, app pause/resume, and logs on physical hardware.
 
-1. Установить и включить плагин, открыть список чатов и быстро прокрутить его вверх/вниз.
-   Ожидается: во время быстрого скролла появляется направленный шлейф, в центре текст размыт меньше; после остановки эффект плавно исчезает за ~0,5 с, в покое список чёткий.
-2. Пролистать переписку в чате, горизонтальные списки (например, медиа) — размытие должно следовать направлению движения.
-3. По очереди подвигать «Силу», «Чёткость в центре» и «Качество» — эффект должен меняться сразу.
-4. Выключить плагин во время/после скролла — размытие должно сняться, списки остаться чёткими.
-5. Свернуть/развернуть приложение — после возврата эффект должен снова работать.
-6. Проверить плавность на своём устройстве; при просадках FPS поставить качество «Плавность» и/или силу «Деликатная».
+## Install
 
-Логи:
+1. Enable the plugin engine in exteraGram Preferences → Plugins.
+2. Send the matching `.plugin` file to Saved Messages or open it with a file manager.
+3. Install it through exteraGram's plugin installer.
+4. Enable **Motion Blur** in the plugin list and adjust its settings.
+
+## Diagnostics
 
 ```sh
 adb logcat -s plugin.motion_blur
 ```
 
-В логе при загрузке будет строка вида `loaded v1.0.1 on SDK 34, engine=AGSL` (или `engine=RenderEffect blur` на Android 12–12L). При проблемах с шейдером там же будет `AGSL shader failed, using RenderEffect blur fallback` или traceback — его можно прислать для диагностики.
+## Known limitations
 
-## Известные ограничения
+- Only list scrolling events delivered through `RecyclerView.onScrolled` are supported.
+- Scroll animations performed without `onScrolled` callbacks cannot be detected.
+- Android 12 / 12L uses a Gaussian blur fallback; the directional AGSL smear requires Android 13+.
+- Applying a render effect to a list can require an additional GPU offscreen pass. Reduce quality or intensity on slower devices.
+- Lists already using an app-owned `RenderEffect` are skipped to avoid conflicts.
 
-* Анимация прокрутки без реальных событий `onScrolled` (например, если приложение само двигает содержимое через `scrollTo` без `dispatchOnScrolled`) размытия не вызовет — это осознанно, эффект привязан к реальному движению.
-* На Android 12–12L размытие гауссово, а не направленное с фокусом в центре; на 13+ работает полноценный AGSL-режим.
-* `RenderEffect` на весь список — это дополнительный offscreen-проход GPU во время скролла; на очень слабых устройствах возможны просадки, лечится настройкой качества/силы.
-* Плагин не использует нативные шейдеры exteraGram и не конфликтует с ними, но если конкретный список уже имеет собственный `RenderEffect`, он будет пропущен.
+## Version
+
+Plugin version: **1.1.0**.
