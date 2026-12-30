@@ -200,7 +200,66 @@ class BasePlugin:
 
 mod("base_plugin", AppEvent=AppEvent, BasePlugin=BasePlugin)
 mod("android_utils", run_on_ui_thread=schedule)
-mod("hook_utils", get_method=lambda *a: ("METHOD", a))
+
+# ---------------------------------------------------------------- Java reflection stubs
+
+INT_TYPE = object()
+
+
+class _FakeReflectMethod:
+    def __init__(self, name):
+        self.name = name
+        self.accessible = False
+
+    def setAccessible(self, flag):
+        self.accessible = bool(flag)
+
+
+class _FakeJavaClass:
+    def __init__(self, name, declared, superclass=None):
+        self.name = name
+        self.declared = declared
+        self.superclass = superclass
+
+    def getDeclaredMethod(self, name, *param_types):
+        method = self.declared.get((name, tuple(param_types)))
+        if method is None:
+            raise LookupError(name)
+        return method
+
+    def getSuperclass(self):
+        return self.superclass
+
+    def getName(self):
+        return self.name
+
+
+class _FakeClassProxy:
+    def __init__(self, java_class):
+        self._java_class = java_class
+
+    def getClass(self):
+        return self._java_class
+
+
+ON_SCROLLED_REFLECTED = _FakeReflectMethod("onScrolled")
+ON_SCROLLED_REFLECTED_CLASS = _FakeJavaClass(
+    "androidx.recyclerview.widget.RecyclerView",
+    {("onScrolled", (INT_TYPE, INT_TYPE)): ON_SCROLLED_REFLECTED},
+)
+INTEGER_PROXY = types.SimpleNamespace(TYPE=INT_TYPE)
+RECYCLER_VIEW_PROXY = _FakeClassProxy(ON_SCROLLED_REFLECTED_CLASS)
+
+
+def _fake_find_class(name):
+    if name == "androidx.recyclerview.widget.RecyclerView":
+        return RECYCLER_VIEW_PROXY
+    if name == "java.lang.Integer":
+        return INTEGER_PROXY
+    return None
+
+
+mod("hook_utils", get_method=lambda *a: ("METHOD", a), find_class=_fake_find_class)
 mod("ui")
 mod("ui.settings")
 
@@ -380,6 +439,21 @@ def test_pause(plugin, view):
     print("ok: app pause clears the effect")
 
 
+def test_legacy_sdk_method_lookup():
+    old_get_method = plugin_module.get_method
+    plugin_module.get_method = None  # what exteraGram 13.1.1 (SDK 1.4.6.3) has
+    try:
+        method = plugin_module._find_on_scrolled_method()
+        assert method is ON_SCROLLED_REFLECTED and method.accessible, method
+        legacy = plugin_module.MotionBlurPlugin()
+        legacy.on_plugin_load()
+        assert legacy._hooks and legacy._hooks[0][0] is ON_SCROLLED_REFLECTED, legacy._hooks
+        legacy.on_plugin_unload()
+    finally:
+        plugin_module.get_method = old_get_method
+    print("ok: legacy SDK without hook_utils.get_method resolves onScrolled")
+
+
 def main():
     plugin = plugin_module.MotionBlurPlugin()
     plugin.on_plugin_load()
@@ -405,6 +479,8 @@ def main():
     plugin3.on_plugin_load()
     test_pause(plugin3, view)
     plugin3.on_plugin_unload()
+
+    test_legacy_sdk_method_lookup()
 
     errors = [line for line in plugin.logger.lines + plugin2.logger.lines if line[0] == "E"]
     assert all("AGSL shader failed" in line[1] for line in errors), errors

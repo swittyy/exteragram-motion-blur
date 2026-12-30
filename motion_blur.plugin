@@ -12,13 +12,18 @@ import time
 from android.os import Build
 from android_utils import run_on_ui_thread
 from base_plugin import AppEvent, BasePlugin
-from hook_utils import get_method
+from hook_utils import find_class
 from java import dynamic_proxy
 from java.lang import Runnable
 from java.util import WeakHashMap
 from org.telegram.messenger import AndroidUtilities
 from org.telegram.ui.Components import RecyclerListView
 from ui.settings import Divider, Header, Selector, Switch, Text
+
+try:
+    from hook_utils import get_method
+except Exception:  # SDK < 1.4.6.5 (e.g. exteraGram 13.1.1)
+    get_method = None
 
 try:
     from android.graphics import RenderEffect
@@ -42,10 +47,10 @@ __description__ = (
     "плавное затухание, фокус в центре и выбор качества."
 )
 __author__ = "switty"
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __icon__ = "exteraPlugins/1"
-__app_version__ = ">=13.2.2"
-__sdk_version__ = ">=1.4.6.5"
+__app_version__ = ">=13.1.1"
+__sdk_version__ = ">=1.4.6.2"
 __category__ = ["appearance", "chats"]
 
 KEY_ENABLED = "enabled"
@@ -122,6 +127,38 @@ def _build_shader(taps):
     return "\n".join(lines)
 
 
+def _find_on_scrolled_method():
+    """Finds RecyclerView.onScrolled(int, int) on both old and new plugin SDKs."""
+    if get_method is not None:
+        try:
+            method = get_method("androidx.recyclerview.widget.RecyclerView", "onScrolled", "int", "int")
+            if method is not None:
+                return method
+        except Exception:
+            pass
+
+    # hook_utils.get_method appeared only in SDK 1.4.6.5. On older SDKs
+    # (exteraGram 13.1.1 ships 1.4.6.3) resolve the method via java.lang.Class,
+    # walking up from RecyclerView in case a subclass declares it first.
+    try:
+        target = find_class("androidx.recyclerview.widget.RecyclerView")
+        integer = find_class("java.lang.Integer")
+        if target is None or integer is None:
+            return None
+        int_class = integer.TYPE
+        current = target.getClass()
+        while current is not None:
+            try:
+                method = current.getDeclaredMethod("onScrolled", int_class, int_class)
+                method.setAccessible(True)
+                return method
+            except Exception:
+                current = current.getSuperclass()
+    except Exception:
+        return None
+    return None
+
+
 class _ScrollState:
     __slots__ = ("cx", "cy", "tx", "ty", "last_event", "last_tick", "shader", "effect", "quality")
 
@@ -188,7 +225,7 @@ class MotionBlurPlugin(BasePlugin):
             self.logger.warning("Android 12+ is required (SDK %s); motion blur is disabled", sdk)
             return
 
-        method = get_method("androidx.recyclerview.widget.RecyclerView", "onScrolled", "int", "int")
+        method = _find_on_scrolled_method()
         if method is None:
             self.logger.warning("RecyclerView.onScrolled was not found; motion blur is disabled")
             return

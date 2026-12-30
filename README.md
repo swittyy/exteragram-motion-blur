@@ -42,7 +42,7 @@ exteragram-motion-blur/
 
 ## Как это работает
 
-Плагин вешает Xposed-хук `before` на `androidx.recyclerview.widget.RecyclerView.onScrolled(int, int)` и реагирует только на объекты `RecyclerListView` (список чатов, сообщения, настройки и т. п.). На каждое событие скролла:
+Плагин вешает Xposed-хук `before` на `androidx.recyclerview.widget.RecyclerView.onScrolled(int, int)` и реагирует только на объекты `RecyclerListView` (список чатов, сообщения, настройки и т. п.). На новом SDK метод ищется через `hook_utils.get_method`, а на старом (SDK < 1.4.6.5, exteraGram 13.1.1) — через `find_class(...).getClass().getDeclaredMethod(...)`, потому что `get_method` появился только в 1.4.6.5. На каждое событие скролла:
 
 1. Скорость в `dp/s` переводится в длину шлейфа по выбранной кривой; направление берётся из `(dx, dy)`.
 2. Целевой вектор сглаживается экспонентой (быстрый «разгон» ~35 мс), поэтому при смене направления или старте скролла нет рывка.
@@ -60,7 +60,8 @@ exteragram-motion-blur/
 
 ## Совместимость
 
-* Написано под **exteraGram 13.2.2**, **SDK 1.4.6.5**: `__app_version__ = ">=13.2.2"`, `__sdk_version__ = ">=1.4.6.5"`.
+* Поддерживаются **exteraGram 13.1.1 и новее** (проверено по API на 13.1.1 и 13.2.2): `__app_version__ = ">=13.1.1"`, `__sdk_version__ = ">=1.4.6.2"`.
+* Используются API, которые есть уже в Python SDK 1.4.6.2 (ветка для exteraGram 13.1.1; в 13.2.2 — SDK 1.4.6.5): классы настроек `Switch`, `Selector`, `Header`, `Divider`, `Text` и хуки. Для отсутствующего в 1.4.6.2–1.4.6.3 `hook_utils.get_method` предусмотрен резервный поиск метода через `java.lang.Class`.
 * Минимальная версия Android для эффекта — **12 (API 31)**, для основного AGSL-режима — **13 (API 33)**.
 * Используются только штатные API Android (`RenderEffect`, `RuntimeShader`) и публичный `RecyclerView.onScrolled`; сеть, файлы, PIP-зависимости и DEX не нужны.
 
@@ -72,7 +73,7 @@ exteragram-motion-blur/
 
 Скрипт копирует `src/motion_blur.py` в `motion_blur.plugin`, проверяет синтаксис Python 3.11, запускает `tools/check_plugin.py` (0 ошибок, 0 предупреждений) и `tests/test_offline.py`.
 
-Офлайн-тест проверяет сглаживание, затухание, горизонтальный/диагональный скролл, смену качества и фокуса, отключение, паузу приложения, fallback при ошибке шейдера, ветку Android 12 и очистку. **На реальном устройстве плагин не запускался** — в окружении сборки нет ADB и телефона, поэтому финальную проверку рендера и FPS нужно сделать на устройстве.
+Офлайн-тест проверяет сглаживание, затухание, горизонтальный/диагональный скролл, смену качества и фокуса, отключение, паузу приложения, fallback при ошибке шейдера, ветку Android 12, очистку и поиск `onScrolled` на старом SDK без `hook_utils.get_method` (как в exteraGram 13.1.1). **На реальном устройстве плагин не запускался** — в окружении сборки нет ADB и телефона, поэтому финальную проверку рендера и FPS нужно сделать на устройстве (особенно на 13.1.1).
 
 ## Что проверить на телефоне
 
@@ -90,7 +91,7 @@ exteragram-motion-blur/
 adb logcat -s plugin.motion_blur
 ```
 
-В логе при загрузке будет строка вида `loaded v1.0.0 on SDK 34, engine=AGSL` (или `engine=RenderEffect blur` на Android 12–12L). При проблемах с шейдером там же будет `AGSL shader failed, using RenderEffect blur fallback` или traceback — его можно прислать для диагностики.
+В логе при загрузке будет строка вида `loaded v1.0.1 on SDK 34, engine=AGSL` (или `engine=RenderEffect blur` на Android 12–12L). При проблемах с шейдером там же будет `AGSL shader failed, using RenderEffect blur fallback` или traceback — его можно прислать для диагностики.
 
 ## Известные ограничения
 
