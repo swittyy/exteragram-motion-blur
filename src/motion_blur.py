@@ -47,16 +47,19 @@ __description__ = (
     "плавное затухание, фокус в центре и выбор качества."
 )
 __author__ = "switty"
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 __icon__ = "exteraPlugins/1"
 __app_version__ = ">=13.1.1"
 __sdk_version__ = ">=1.4.6.2"
 __category__ = ["appearance", "chats"]
 
 KEY_ENABLED = "enabled"
+KEY_SCROLL_ENABLED = "scroll_enabled"
 KEY_INTENSITY = "intensity"
 KEY_FOCUS = "focus"
 KEY_QUALITY = "quality"
+KEY_SENSITIVITY = "sensitivity"
+KEY_DURATION = "duration"
 
 INTENSITY_LABELS = ["Деликатная", "Сбалансированная", "Выразительная", "Экстремальная"]
 # (max blur length in dp, speed at which it reaches the maximum in dp/s, response curve)
@@ -73,6 +76,11 @@ FOCUS_VALUES = (1.0, 0.62, 0.36, 0.16)
 
 QUALITY_LABELS = ["Плавность · 9 отсчётов", "Баланс · 13 отсчётов", "Качество · 17 отсчётов"]
 QUALITY_TAPS = (9, 13, 17)
+
+SENSITIVITY_LABELS = ["Низкая", "Обычная", "Высокая", "Очень высокая"]
+SENSITIVITY_MULTIPLIERS = (1.25, 1.0, 0.82, 0.68)
+DURATION_LABELS = ["Быстро · ~0,25 с", "Обычно · ~0,4 с", "Мягко · ~0,6 с", "Долго · ~0,9 с"]
+RELEASE_TAU_VALUES = (0.055, 0.095, 0.14, 0.21)
 
 TICK_MS = 16
 IDLE_GRACE = 0.055        # seconds after the last scroll event before the blur starts to fade
@@ -269,25 +277,58 @@ class MotionBlurPlugin(BasePlugin):
             rows.append(
                 Text(
                     text="Движок: %s" % engine,
-                    subtext="Эффект работает только во время прокрутки и сам исчезает после остановки.",
+                    subtext="Размытие применяется автоматически во время поддерживаемого движения.",
                     icon="msg_info",
                 )
             )
         rows += [
             Switch(
                 key=KEY_ENABLED,
-                text="Размытие при прокрутке",
+                text="Motion Blur",
                 default=True,
                 icon="msg_settings",
                 on_change=self._on_settings_changed,
             ),
+            Header(text="Категории анимаций"),
+            Switch(
+                key=KEY_SCROLL_ENABLED,
+                text="Прокрутка списков",
+                default=True,
+                subtext="Чаты, сообщения и другие RecyclerListView.",
+                icon="msg_list",
+                on_change=self._on_settings_changed,
+            ),
+            Text(
+                text="Переходы экранов и навигационные жесты",
+                subtext="Пока не поддерживаются: в доступном SDK нет стабильного общего события движения для этих компонентов.",
+                icon="msg_info",
+            ),
+            Header(text="Внешний вид"),
             Selector(
                 key=KEY_INTENSITY,
-                text="Сила",
+                text="Сила размытия",
                 default=1,
                 items=INTENSITY_LABELS,
-                subtext="Насколько длинным будет шлейф при быстром скролле.",
+                subtext="Максимальная длина направленного шлейфа.",
                 icon="msg_list",
+                on_change=self._on_settings_changed,
+            ),
+            Selector(
+                key=KEY_SENSITIVITY,
+                text="Чувствительность к движению",
+                default=1,
+                items=SENSITIVITY_LABELS,
+                subtext="Насколько быстро эффект достигает выбранной силы.",
+                icon="msg_settings",
+                on_change=self._on_settings_changed,
+            ),
+            Selector(
+                key=KEY_DURATION,
+                text="Затухание",
+                default=1,
+                items=DURATION_LABELS,
+                subtext="Как долго шлейф плавно исчезает после остановки.",
+                icon="msg_settings",
                 on_change=self._on_settings_changed,
             ),
             Selector(
@@ -295,7 +336,7 @@ class MotionBlurPlugin(BasePlugin):
                 text="Чёткость в центре",
                 default=2,
                 items=FOCUS_LABELS,
-                subtext="Центр экрана размывается меньше краёв — так эффект выглядит кинематографичнее.",
+                subtext="Центр списка остаётся чётче краёв.",
                 icon="msg_photo",
                 on_change=self._on_settings_changed,
             ),
@@ -309,22 +350,38 @@ class MotionBlurPlugin(BasePlugin):
                 on_change=self._on_settings_changed,
             ),
             Divider(
-                text="На Android 12–12L используется гауссов blur, на Android 13+ — направленный AGSL-шейдер."
+                text="Android 12–12L: направленный Gaussian fallback. Android 13+: AGSL motion smear."
             ),
             Text(
-                text="Совет: начните с «Сбалансированной» силы и «Баланса» качества.",
-                icon="msg_info",
+                text="Сбросить настройки",
+                subtext="Вернуть все параметры к рекомендуемым значениям.",
+                icon="msg_settings",
+                on_click=self._reset_settings,
             ),
         ]
         return rows
 
     def _on_settings_changed(self, _value):
         self._cfg = self._read_config()
-        if not self._cfg["enabled"]:
+        if not self._cfg["enabled"] or not self._cfg["scroll_enabled"]:
             try:
                 run_on_ui_thread(self._disable_on_ui)
             except Exception:
                 self.logger.exception("Could not schedule motion blur cleanup")
+
+    def _reset_settings(self, _view=None):
+        defaults = (
+            (KEY_ENABLED, True),
+            (KEY_SCROLL_ENABLED, True),
+            (KEY_INTENSITY, 1),
+            (KEY_SENSITIVITY, 1),
+            (KEY_DURATION, 1),
+            (KEY_FOCUS, 2),
+            (KEY_QUALITY, 1),
+        )
+        for key, value in defaults:
+            self.set_setting(key, value)
+        self._on_settings_changed(None)
 
     def _disable_on_ui(self):
         self._stop_ticker()
@@ -335,20 +392,31 @@ class MotionBlurPlugin(BasePlugin):
             enabled = bool(self.get_setting(KEY_ENABLED, True))
         except Exception:
             enabled = True
+        try:
+            scroll_enabled = bool(self.get_setting(KEY_SCROLL_ENABLED, True))
+        except Exception:
+            scroll_enabled = True
         intensity = self._clamped_choice(KEY_INTENSITY, 1, len(INTENSITY_TUNING))
         focus = self._clamped_choice(KEY_FOCUS, 2, len(FOCUS_VALUES))
         quality = self._clamped_choice(KEY_QUALITY, 1, len(QUALITY_TAPS))
+        sensitivity = self._clamped_choice(KEY_SENSITIVITY, 1, len(SENSITIVITY_MULTIPLIERS))
+        duration = self._clamped_choice(KEY_DURATION, 1, len(RELEASE_TAU_VALUES))
         max_len_dp, max_speed_dp, curve = INTENSITY_TUNING[intensity]
+        max_speed_dp *= SENSITIVITY_MULTIPLIERS[sensitivity]
         return {
             "enabled": enabled,
+            "scroll_enabled": scroll_enabled,
             "intensity": intensity,
             "focus": focus,
             "quality": quality,
+            "sensitivity": sensitivity,
+            "duration": duration,
             "taps": QUALITY_TAPS[quality],
             "center": FOCUS_VALUES[focus],
             "max_len_dp": max_len_dp,
             "max_speed_dp": max_speed_dp,
             "curve": curve,
+            "release_tau": RELEASE_TAU_VALUES[duration],
         }
 
     def _clamped_choice(self, key, default, count):
@@ -367,7 +435,7 @@ class MotionBlurPlugin(BasePlugin):
     def _before_recycler_scrolled(self, param):
         try:
             cfg = self._cfg
-            if cfg is None or not cfg["enabled"]:
+            if cfg is None or not cfg["enabled"] or not cfg["scroll_enabled"]:
                 return
             view = param.thisObject
             if not isinstance(view, RecyclerListView):
@@ -473,7 +541,7 @@ class MotionBlurPlugin(BasePlugin):
                     dt = MIN_EVENT_GAP
                 elif dt > MAX_EVENT_GAP:
                     dt = MAX_EVENT_GAP
-                k = 1.0 - math.exp(-dt / RELEASE_TAU)
+                k = 1.0 - math.exp(-dt / cfg["release_tau"])
                 state.cx -= state.cx * k
                 state.cy -= state.cy * k
                 state.tx = 0.0
