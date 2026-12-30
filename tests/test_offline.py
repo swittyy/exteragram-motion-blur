@@ -239,10 +239,7 @@ class _FakeJavaClass:
 
 class _FakeClassProxy:
     def __init__(self, java_class):
-        self._java_class = java_class
-
-    def getClass(self):
-        return self._java_class
+        self.class_ = java_class
 
 
 ON_SCROLLED_REFLECTED = _FakeReflectMethod("onScrolled")
