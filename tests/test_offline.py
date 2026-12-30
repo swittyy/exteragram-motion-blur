@@ -273,6 +273,7 @@ class _Row:
     icon: str = ""
     red: bool = False
     on_change: object = None
+    on_click: object = None
     items: list = field(default_factory=list)
 
 
