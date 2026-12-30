@@ -32,8 +32,8 @@ The build script creates separate plugin source packages with exact app-version 
 
 | Output | exteraGram | Minimum SDK |
 |---|---:|---:|
-| `builds/exteragram-13.1.1/motion_blur.plugin` | 13.1.1 | 1.4.6.3 |
-| `builds/exteragram-13.2.2/motion_blur.plugin` | 13.2.2 | 1.4.6.5 |
+| `builds/exteragram-13.1.1/motion_blur-exteragram-13.1.1.plugin` | 13.1.1 | 1.4.6.3 |
+| `builds/exteragram-13.2.2/motion_blur-exteragram-13.2.2.plugin` | 13.2.2 | 1.4.6.5 |
 
 The implementation feature-detects `hook_utils.get_method` and retains a legacy reflection fallback for the older SDK. The generated files are intentionally separate: their `__app_version__` and `__sdk_version__` metadata differ.
 
