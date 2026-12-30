@@ -154,7 +154,9 @@ def _find_on_scrolled_method():
         if target is None or integer is None:
             return None
         int_class = integer.TYPE
-        current = target.getClass()
+        # Chaquopy class proxies expose the represented java.lang.Class as class_.
+        # getClass() here would return the proxy wrapper's runtime class instead.
+        current = target.class_
         while current is not None:
             try:
                 method = current.getDeclaredMethod("onScrolled", int_class, int_class)
