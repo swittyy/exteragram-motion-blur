@@ -49,7 +49,7 @@ jobs:
           name: Motion Blur ${{ github.ref_name }}
           body_path: RELEASE_NOTES.md
           files: |
-            release-assets/exteragram-13.1.1/motion_blur.plugin
-            release-assets/exteragram-13.2.2/motion_blur.plugin
+            release-assets/exteragram-13.1.1/motion_blur-exteragram-13.1.1.plugin
+            release-assets/exteragram-13.2.2/motion_blur-exteragram-13.2.2.plugin
           draft: false
           prerelease: false
