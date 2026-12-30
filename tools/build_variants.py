@@ -36,7 +36,7 @@ def main():
         ast.parse(output, filename="motion_blur.plugin", feature_version=(3, 11))
         target_dir = ROOT / "builds" / ("exteragram-" + app_version)
         target_dir.mkdir(parents=True, exist_ok=True)
-        target = target_dir / "motion_blur.plugin"
+        target = target_dir / ("motion_blur-exteragram-%s.plugin" % app_version)
         target.write_text(output, encoding="utf-8")
         print("Generated %s (app ==%s, SDK >=%s)" % (target.relative_to(ROOT), app_version, sdk_version))
         subprocess.run(
